@@ -26,8 +26,6 @@ func NewTunnelManager() *TunnelManager {
 
 func (tm *TunnelManager) RegisterTunnel(clientID, tunnelID, targetAddr string, proto protocol.Protocol, conn *ClientConn) *protocol.Tunnel {
 	tm.mu.Lock()
-	defer tm.mu.Unlock()
-
 	if tunnelID == "" {
 		tunnelID = clientID + "-" + generateTunnelID()
 	}
@@ -55,6 +53,7 @@ func (tm *TunnelManager) RegisterTunnel(clientID, tunnelID, targetAddr string, p
 		tm.byClient[clientID] = make(map[string]*protocol.Tunnel)
 	}
 	tm.byClient[clientID][tunnelID] = t
+	tm.mu.Unlock()
 
 	tm.connMu.Lock()
 	tm.connMap[clientID] = conn

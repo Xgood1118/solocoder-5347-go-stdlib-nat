@@ -3,15 +3,20 @@ package server
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"nat-traversal/internal/protocol"
 )
 
+var ErrSendTimeout = errors.New("send timeout")
+
 type ClientConn struct {
-	ClientID  string
+	clientID  atomic.Value
 	conn      net.Conn
 	outbound  chan []byte
 	pending   map[string]chan *protocol.HTTPResponsePayload
@@ -19,17 +24,36 @@ type ClientConn struct {
 	logger    *slog.Logger
 	closeOnce sync.Once
 	closed    chan struct{}
+	sendTimeout time.Duration
 }
 
 func NewClientConn(clientID string, conn net.Conn, logger *slog.Logger) *ClientConn {
-	return &ClientConn{
-		ClientID: clientID,
-		conn:     conn,
-		outbound: make(chan []byte, 1024),
-		pending:  make(map[string]chan *protocol.HTTPResponsePayload),
-		logger:   logger.With("client_id", clientID),
-		closed:   make(chan struct{}),
+	cc := &ClientConn{
+		conn:        conn,
+		outbound:    make(chan []byte, 1024),
+		pending:     make(map[string]chan *protocol.HTTPResponsePayload),
+		logger:      logger,
+		closed:      make(chan struct{}),
+		sendTimeout: 5 * time.Second,
 	}
+	cc.clientID.Store(clientID)
+	if clientID != "" {
+		cc.logger = logger.With("client_id", clientID)
+	}
+	return cc
+}
+
+func (cc *ClientConn) ClientID() string {
+	v := cc.clientID.Load()
+	if v == nil {
+		return ""
+	}
+	return v.(string)
+}
+
+func (cc *ClientConn) SetClientID(id string) {
+	cc.clientID.Store(id)
+	cc.logger = cc.logger.With("client_id", id)
 }
 
 func (cc *ClientConn) Send(msg *protocol.Message) error {
@@ -38,11 +62,15 @@ func (cc *ClientConn) Send(msg *protocol.Message) error {
 		return err
 	}
 	data = append(data, '\n')
+	timer := time.NewTimer(cc.sendTimeout)
+	defer timer.Stop()
 	select {
 	case cc.outbound <- data:
 		return nil
 	case <-cc.closed:
 		return net.ErrClosed
+	case <-timer.C:
+		return ErrSendTimeout
 	}
 }
 
@@ -107,7 +135,7 @@ func (cc *ClientConn) StartReader(handler func(*protocol.Message)) {
 				cc.logger.Error("unmarshal message error", "error", err)
 				continue
 			}
-			handler(&msg)
+			go handler(&msg)
 		}
 		if err := scanner.Err(); err != nil {
 			cc.logger.Error("read error", "error", err)

@@ -16,6 +16,8 @@ import (
 	"nat-traversal/internal/protocol"
 )
 
+const maxRequestBodySize = 10 << 20
+
 type HTTPHandler struct {
 	tm      *TunnelManager
 	stats   *Stats
@@ -158,14 +160,15 @@ func (h *HTTPHandler) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(r.Body)
+	limitedReader := io.LimitReader(r.Body, maxRequestBodySize)
+	bodyBytes, err := io.ReadAll(limitedReader)
+	r.Body.Close()
 	if err != nil {
 		logger.Error("read request body error", "error", err)
 		h.stats.IncErrors()
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	defer r.Body.Close()
 
 	headers := make([]protocol.HTTPHeader, 0, len(r.Header))
 	for k, v := range r.Header {

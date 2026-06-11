@@ -47,8 +47,8 @@ func (h *MessageHandler) handleRegister(cc *ClientConn, msg *protocol.Message) {
 	logger := h.logger.With("client_id", payload.ClientID, "tunnel_id", payload.TunnelID)
 	logger.Info("register tunnel request")
 
-	if cc.ClientID == "" {
-		cc.ClientID = payload.ClientID
+	if cc.ClientID() == "" {
+		cc.SetClientID(payload.ClientID)
 	}
 
 	tunnel := h.tm.RegisterTunnel(payload.ClientID, payload.TunnelID, payload.TargetAddr, payload.Protocol, cc)

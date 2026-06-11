@@ -33,7 +33,7 @@ func NewServer(controlAddr, httpAddr string, logger *slog.Logger) *Server {
 }
 
 func (s *Server) Run(ctx context.Context) error {
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 4)
 
 	go func() {
 		errCh <- s.runControlListener(ctx)
@@ -92,9 +92,10 @@ func (s *Server) handleClientConn(conn net.Conn) {
 
 	go func() {
 		<-cc.closed
-		logger.Info("client disconnected", "client_id", cc.ClientID)
-		if cc.ClientID != "" {
-			s.tm.SetClientOffline(cc.ClientID)
+		cid := cc.ClientID()
+		logger.Info("client disconnected", "client_id", cid)
+		if cid != "" {
+			s.tm.SetClientOffline(cid)
 		}
 	}()
 }
@@ -102,8 +103,11 @@ func (s *Server) handleClientConn(conn net.Conn) {
 func (s *Server) runHTTPServer(ctx context.Context) error {
 	httpHandler := NewHTTPHandler(s.tm, s.stats, s.logger)
 	srv := &http.Server{
-		Addr:    s.httpAddr,
-		Handler: httpHandler,
+		Addr:         s.httpAddr,
+		Handler:      httpHandler,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 90 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 	s.logger.Info("http server listening", "addr", s.httpAddr)
 
